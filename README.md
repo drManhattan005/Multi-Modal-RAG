@@ -1,299 +1,258 @@
-# Veloit Voice RAG
+# EuroJobsCenter Germany Handbook — Voice & Text RAG Assistant
 
-Multilingual handbook assistant for international truck drivers relocating to Germany, featuring client-side speech input/output (Web Speech API) and local Retrieval-Augmented Generation (RAG) powered by `qwen2.5:1.5b` via local Ollama.
+An English-only, policy-grounded multimodal Voice & Text Retrieval-Augmented Generation (RAG) assistant designed for the official **EuroJobsCenter Visa & Immigration Handbook for Germany**.
+
+The assistant allows international applicants, professional drivers, and skilled workers to query German visa regulations, EU Blue Cards, Code 95 qualifications, driver declarations, and residency procedures using natural voice conversation or text chat, with real-time audio playback and strict factual citation.
 
 ---
 
-## 1. Overview & Architecture
+## 🛠️ Technology Stack
 
-Veloit Voice RAG enables truck drivers to ask questions in any European language (via voice or text) and receive grounded, accurate answers referenced directly from the German Visa & Driver Handbook.
+| Layer | Component | Description |
+| :--- | :--- | :--- |
+| **Backend Web Framework** | Flask 3.x | Lightweight REST API server with session memory and audio endpoints |
+| **Language Model (LLM)** | EuroLLM-1.7B-Instruct | 1.7-billion parameter instruction-tuned causal language model |
+| **Embedding Model** | multilingual-e5-base | 768-dimensional multilingual text embedding model |
+| **Vector Database** | Qdrant | High-performance embedded vector search engine |
+| **Speech-to-Text (STT)** | Whisper-base.en | End-to-end English automatic speech recognition |
+| **Text-to-Speech (TTS)** | Piper Neural TTS | Ultra-fast local neural speech synthesizer via ONNX Runtime |
+| **Frontend** | Vanilla JS / CSS3 / HTML5 | Dark-slate UI (`#0b0f19` / `#10b981`), Web Audio API, sentence chunk prefetch |
+
+---
+
+## 🏗️ System Architecture
 
 ```
-┌────────────────────────────────────────────────────────┐
-│                   Browser (Client)                     │
-│  - UI: Vanilla JS (static/app.js) & CSS                │
-│  - Speech Input (STT): Web Speech API (useSpeech.js)  │
-│  - Speech Output (TTS): Web Speech API Synthesis       │
-└───────────────────────────┬────────────────────────────┘
-                            │ HTTP POST /ask
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│                 FastAPI Backend (app.py)               │
-│  - Embeddings: intfloat/multilingual-e5-base           │
-│  - Vector Store: Local Qdrant (qdrant_data/)           │
-└───────────────────────────┬────────────────────────────┘
-                            │ HTTP POST /api/chat
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│             Local Ollama Server (localhost:11434)      │
-│  - LLM Model: qwen2.5:1.5b                             │
-└────────────────────────────────────────────────────────┘
-```
-
-- **Frontend**: Clean web UI served directly by FastAPI. Voice transcription (SpeechRecognition) and text-to-speech recitation (SpeechSynthesis) run entirely in the browser using the native Web Speech API. No server-side audio models are needed.
-- **Backend**: FastAPI server (`app.py`) providing `/ask`, `/reset`, and `/health` endpoints.
-- **Vector DB**: Embedded local Qdrant instance storing pre-indexed handbook text chunks in `qdrant_data/`.
-- **Embeddings**: `intfloat/multilingual-e5-base` via `sentence-transformers`, generating dense embeddings for cross-lingual semantic search.
-- **LLM**: Local `qwen2.5:1.5b` served via Ollama, generating concise, context-grounded answers under a ~2 GB CPU RAM budget.
-
----
-
-## 2. Prerequisites
-
-| Component | Required Version | Notes |
-|---|---|---|
-| **OS** | Windows 10/11, macOS 12+, or Linux (Ubuntu 20.04+) | Bare-metal setup (no Docker) |
-| **Git** | 2.30+ | Required to clone repository |
-| **Python** | **3.12** (3.10–3.12 supported) | Core runtime environment |
-| **Node.js** | *None* | Frontend uses vanilla HTML/JS; no Node build step |
-| **C++ Toolchain** | *None* | Pre-built binary wheels are installed for all packages |
-| **OCR Tools** | *None* | Chunks are pre-extracted in `output/`; runtime needs no OCR |
-| **Hardware** | Minimum 4 GB system RAM (~2 GB free for LLM), ~1 GB disk | Tuned for CPU execution |
-
----
-
-## 3. Clone the Repository
-
-```bash
-git clone https://github.com/hrugvedambre/Veloit-Voice-Rag.git
-cd Veloit-Voice-Rag
+User Voice Input (Microphone)
+             │
+             ▼
+   [Web Audio API (16kHz WAV)]
+             │
+             ▼
+    Whisper STT Model
+             │ (Transcribed Query)
+             ▼
+   Multilingual E5 Embeddings
+             │
+             ▼
+   Qdrant Vector DB (Cosine Similarity)
+             │
+             ▼
+   Hybrid Reranker & Factual Grounding Engine (grounding.py)
+   ├── Section Diversity (max 2/section)
+   ├── Lexical IDF Boosting
+   └── Out-of-Scope Detection
+             │
+             ▼
+   EuroLLM-1.7B-Instruct (Grounded Prompting)
+             │
+             ▼
+   Factual Post-Verification Engine
+   ├── Numeric & Cost Sanitization
+   └── Guarantee Disclaimer Enforcement
+             │
+             ▼
+   Piper Neural TTS (Sentence-Chunked Audio Streaming)
+             │
+             ▼
+Browser Audio Playback + Formatted Handbook Citations
 ```
 
 ---
 
-## 4. Backend Setup
+## 📁 Repository Structure
 
-### macOS / Linux
+```text
+├── app.py                      # Main Flask application & voice/text API endpoints
+├── grounding.py                # Hybrid retrieval, grounding & factual verification engine
+├── ingest_qdrant.py            # Knowledge base ingestion script for Qdrant
+├── requirements.txt            # Production Python package dependencies
+├── .env.example                # Configuration template for environment variables
+├── .gitignore                  # Git exclusion rules for virtualenvs, caches & models
+│
+├── static/                     # Frontend web client assets
+│   ├── app.js                  # Audio recording, playback queue & chat interaction
+│   └── style.css               # EuroJobsCenter responsive dark-theme design
+│
+├── templates/
+│   └── index.html              # Main chat interface with bottom-bar mic control
+│
+├── output/                     # 10 verified handbook chunk files (102 JSONL chunks)
+│   ├── before_you_begin.jsonl
+│   ├── changing_employers.jsonl
+│   ├── code95_driver_card.jsonl
+│   ├── driver_declaration.jsonl
+│   ├── faq.jsonl
+│   ├── first_days_germany.jsonl
+│   ├── first_page.jsonl
+│   ├── important_security_notice.jsonl
+│   ├── your_career_germany.jsonl
+│   └── your_journey_to_germany.jsonl
+│
+├── before_you_begin.py         # Chunk extractor for "Before You Begin" section
+├── changing_employers.py       # Chunk extractor for "Changing Employers" section
+├── code95.py                   # Chunk extractor for "Code 95 & Driver Card" section
+├── driver_declaration.py       # Chunk extractor for "Driver Declaration" section
+├── faq.py                      # Chunk extractor for "FAQ" section
+├── first_days_germany.py       # Chunk extractor for "First Days in Germany" section
+├── first_page.py               # Chunk extractor for "Handbook Overview" section
+├── important_security_notice.py# Chunk extractor for "Important Security Notice" section
+├── your_career_germany.py      # Chunk extractor for "Your Career in Germany" section
+├── your_journey_to_germany.py  # Chunk extractor for "Your Journey to Germany" section
+│
+├── test_voice_agent.py         # 16-test API, STT, and voice regression suite
+├── test_grounding_suite.py     # 7-test factual grounding & hallucination test suite
+└── test_search.py              # Semantic retrieval smoke test
+```
 
-```bash
-# 1. Create a Python 3.12 virtual environment
-python3 -m venv .venv
+---
 
-# 2. Activate the virtual environment
-source .venv/bin/activate
+## 💻 System Requirements
 
-# 3. Upgrade pip and install dependencies
+- **Operating System:** Windows 10/11, Ubuntu 20.04+, or macOS
+- **Python:** Python 3.10, 3.11, or 3.12
+- **Memory (RAM):** Minimum 8 GB (16 GB recommended)
+- **Disk Space:** ~5 GB free space for model weights cache (`intfloat/multilingual-e5-base`, `utter-project/EuroLLM-1.7B-Instruct`, `openai/whisper-base.en`, and Piper voice)
+- **Hardware Acceleration:**
+  - **NVIDIA GPU (CUDA):** Recommended for sub-second generation (requires 6 GB+ VRAM).
+  - **CPU Only:** Fully supported with automatic fallback to `torch.float32`.
+
+---
+
+## 🚀 Setup & Installation (Windows)
+
+### 1. Clone the Repository
+
+```powershell
+git clone https://github.com/veloitsolutions/eurojobscenter-agent.git
+cd eurojobscenter-agent
+```
+
+### 2. Create and Activate a Python Virtual Environment
+
+```powershell
+# Create virtual environment
+python -m venv .venv
+
+# Activate virtual environment in PowerShell
+.\.venv\Scripts\activate
+
+# If PowerShell script execution is restricted, run:
+# Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
+```
+
+### 3. Install Dependencies
+
+```powershell
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### Windows (PowerShell)
+### 4. Configure Environment Variables
 
-```powershell
-# 1. Create a Python 3.12 virtual environment
-python -m venv .venv
+Create your local `.env` file from the provided template:
 
-# 2. Activate the virtual environment
-# Note: If script execution is restricted, run: Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-.venv\Scripts\Activate.ps1
-
-# 3. Upgrade pip and install dependencies
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
----
-
-## 5. Frontend Setup
-
-There is **no separate frontend installation or build step**. All frontend assets (`templates/index.html`, `static/app.js`, `static/useSpeech.js`, and `static/style.css`) are static files served directly by the FastAPI backend at `http://localhost:8000`.
-
----
-
-## 6. Environment Variables
-
-Create your local `.env` configuration file from `.env.example`:
-
-**macOS / Linux:**
-```bash
-cp .env.example .env
-```
-
-**Windows (PowerShell):**
 ```powershell
 Copy-Item .env.example .env
 ```
 
-### Configuration Options
-
-| Variable | Description | Default |
-|---|---|---|
-| `OLLAMA_BASE_URL` | Base URL of the local Ollama instance | `http://localhost:11434` |
-| `LLM_MODEL` | Ollama model identifier to use for generation | `qwen2.5:1.5b` |
-| `LLM_NUM_CTX` | Context window size in tokens | `2048` |
-| `LLM_NUM_THREAD` | Number of CPU worker threads allocated for Ollama | `4` |
-| `LLM_TEMPERATURE` | Generation sampling temperature | `0.2` |
-| `LLM_NUM_PREDICT` | Maximum new tokens generated per response | `512` |
+*(Default settings run on `127.0.0.1:7860` with automatic CPU/GPU detection).*
 
 ---
 
-## 7. Install and Prepare Ollama
+## 📚 Knowledge Base Ingestion
 
-1. **Download and Install Ollama**:
-   - **macOS**: Download from [ollama.com/download/mac](https://ollama.com/download/mac)
-   - **Windows**: Download from [ollama.com/download/windows](https://ollama.com/download/windows)
-   - **Linux**: Run `curl -fsSL https://ollama.com/install.sh | sh`
+Before starting the assistant for the first time, ingest the 10 handbook chunk files into the local Qdrant vector database:
 
-2. **Verify Installation**:
-   ```bash
-   ollama --version
-   ```
-
-3. **Start the Ollama Server**:
-   ```bash
-   ollama serve
-   ```
-   *(Note: On macOS and Windows, starting the Ollama desktop application automatically runs the server in the background).*
-
-4. **Pull `qwen2.5:1.5b`**:
-   ```bash
-   ollama pull qwen2.5:1.5b
-   ```
-
-5. **Verify the Model**:
-   ```bash
-   ollama list
-   ```
-   Quick inference test:
-   ```bash
-   ollama run qwen2.5:1.5b "hi"
-   ```
-
-6. **Check Memory Usage**:
-   ```bash
-   ollama ps
-   ```
-   `qwen2.5:1.5b` consumes roughly 1.0–1.2 GB of memory in 4-bit/default quantization.
-
----
-
-## 8. Data Ingestion & Vector Indexing
-
-The repository includes pre-extracted chunks from the official Germany Visa & Immigration Handbook in the `output/` directory.
-
-To build and populate the local Qdrant vector database:
-
-```bash
+```powershell
 python ingest_qdrant.py
 ```
 
-This script encodes the chunks using `intfloat/multilingual-e5-base` and stores vectors in `qdrant_data/`.
+Expected output:
+```text
+Loading multilingual-e5-base embedder...
+Ingesting 10 chunk files into Qdrant...
+Ingested 102 chunks into collection 'veloit_handbook_chunks'.
+Ingestion complete. Vector DB is ready.
+```
 
 ---
 
-## 9. Run the Backend
+## 🎙️ Running the Application
 
-Start the FastAPI application:
+### 1. Start the Flask Backend
 
-```bash
+```powershell
 python app.py
 ```
 
-Or run via Uvicorn directly:
+The server will automatically:
+1. Detect compute hardware (CUDA GPU or CPU fallback).
+2. Connect to the local embedded Qdrant storage (`qdrant_data/`).
+3. Initialize the Factual Grounding Engine over all indexed points.
+4. Load EuroLLM tokenizer and model into memory.
+5. Warm up Piper Neural TTS in a background thread.
+6. Start serving at `http://127.0.0.1:7860`.
 
-```bash
-uvicorn app:app --host 0.0.0.0 --port 8000 --reload
-```
+### 2. Open the Frontend
 
-- **Web App**: [http://localhost:8000](http://localhost:8000)
-- **Health Check**: [http://localhost:8000/health](http://localhost:8000/health)
-- **Interactive API Docs (Swagger UI)**: [http://localhost:8000/docs](http://localhost:8000/docs)
-
-On startup, the backend automatically verifies connectivity to Ollama and ensures `qwen2.5:1.5b` is available.
-
----
-
-## 10. Open and Use the Web App
-
-Open [http://localhost:8000](http://localhost:8000) in your web browser.
-
-### Voice Support & Browser Caveats
-
-1. **Secure Context Requirement**:
-   The Web Speech API requires a secure context. It will only operate over `https://` or `http://localhost` / `http://127.0.0.1`.
-2. **Browser Compatibility**:
-   - **Chrome, Edge, Safari**: Full native support for speech recognition (STT) and voice synthesis (TTS).
-   - **Firefox**: Voice synthesis (TTS) is supported. Speech recognition (STT) is not enabled by default in Firefox; type your queries into the chat box when using Firefox.
-3. **Using Voice**:
-   - Click the **🎙️ Mic button** to speak. The transcribed text will appear live in the input box and submit automatically upon silence.
-   - Click the **Voice toggle** in the top navigation bar to enable automatic speech recitation of answers.
-   - Click **Stop** at any time to cancel playback.
-
----
-
-## 11. Smoke Test
-
-To verify the pipeline via command line, execute a curl request against the `/ask` endpoint:
-
-```bash
-curl -s -X POST http://localhost:8000/ask \
-  -H "Content-Type: application/json" \
-  -d '{"question": "What is Code 95?"}'
-```
-
-### Expected Output Shape
-
-```json
-{
-  "session_id": "default",
-  "transcript": "What is Code 95?",
-  "language": "en",
-  "normalized_query_en": "What is Code 95?",
-  "answer": "Code 95 is a mandatory professional driver qualification in the European Union required to work as a commercial truck driver...",
-  "sources": [
-    {
-      "score": 0.8642,
-      "chunk_id": "code95_overview",
-      "section_title": "Code 95 & Driver Card",
-      "subsection_title": "Overview",
-      "source_file": "code95_driver_card.jsonl"
-    }
-  ],
-  "meta": {
-    "top_score": 0.8642,
-    "retrieved_chunks": 3,
-    "session_chars": 240,
-    "session_char_limit": 10000,
-    "session_fill_ratio": 0.024,
-    "history_messages": 2,
-    "context_chars_used": 1150,
-    "context_char_limit": 4000
-  }
-}
+Open your web browser and navigate to:
+```text
+http://127.0.0.1:7860
 ```
 
 ---
 
-## 12. Troubleshooting
+## 🗣️ Using the Assistant
 
-| Issue | Cause | Resolution |
-|---|---|---|
-| `[ERROR] Could not connect to Ollama` / `Connection refused` | Ollama daemon is not running | Run `ollama serve` in a separate terminal or launch the Ollama desktop app. |
-| `[ERROR] Model 'qwen2.5:1.5b' is not pulled` | Missing model weights | Execute `ollama pull qwen2.5:1.5b` and verify with `ollama list`. |
-| Out of Memory (OOM) / System freeze | Context window or thread count too high for system RAM | In `.env`, lower `LLM_NUM_CTX=1024` and `LLM_NUM_THREAD=2`. |
-| Slow CPU response | Ollama contending for CPU cores | Check CPU utilization; set `LLM_NUM_THREAD` in `.env` to match your physical core count (e.g., `4`). |
-| `Address already in use` (Port 8000) | Another service or previous worker is using port 8000 | Stop the existing process: `lsof -i :8000` then `kill -9 <PID>` (macOS/Linux) or run on another port: `uvicorn app:app --port 8001`. |
-| Microphone permission denied | Browser blocked microphone access | In browser address bar, click the site permissions lock icon and allow Microphone access. Verify running on `localhost` or `https://`. |
-| `ModuleNotFoundError` on startup | Dependencies not installed in active environment | Ensure virtual environment is activated (`which python`), then run `pip install -r requirements.txt`. |
+### Text Chat
+- Type your question into the chat input bar and press **Enter** or click **Send**.
+- Citations and verified handbook section headers are displayed with the answer.
+
+### Voice Mode & Microphone Input
+1. Allow browser microphone access when prompted.
+2. Click the **Microphone** icon in the bottom composer bar (turns green when active).
+3. Speak your question clearly (e.g. *"What documents do I need for the driver declaration?"*).
+4. When you stop speaking, the assistant automatically detects silence, transcribes your speech with Whisper, retrieves verified handbook facts, synthesizes the answer with Piper TTS, and speaks it aloud through your speakers.
+5. To toggle Voice Mode off, click the Microphone button again.
 
 ---
 
-## 13. Project Structure
+## 🎧 Audio Dependencies & Models (Whisper, Piper, FFmpeg)
 
+- **Whisper STT (`openai/whisper-base.en`):** Automatically downloaded via Hugging Face Transformers into `models/`. Audio is recorded directly via Web Audio API at 16,000 Hz mono PCM WAV format.
+- **Piper Neural TTS (`rhasspy/piper-voices`):** `en_US-lessac-medium.onnx` and its configuration JSON are downloaded automatically on first startup into `models/`. Runs via ONNX Runtime on CPU for fast sentence chunk synthesis.
+- **FFmpeg:** Modern browsers send standard PCM WAV data directly to the `/api/voice/transcribe` endpoint, so FFmpeg is not strictly required for browser audio. However, having FFmpeg installed in your system PATH is recommended if processing external compressed media formats.
+
+---
+
+## 🧪 Running the Verification Test Suites
+
+The project includes 24 automated unit and integration tests verifying retrieval, factual grounding, and voice endpoints.
+
+### 1. Factual Grounding Test Suite (7 Tests)
+Verifies out-of-scope refusals, Code 95 cost hallucination prevention, and guarantee disclaimer enforcement:
+
+```powershell
+python -m unittest test_grounding_suite.py
 ```
-Veloit-Voice-Rag/
-├── .env                  # Local runtime environment variables
-├── .env.example          # Template environment configuration
-├── app.py                # FastAPI server, lifespan health checks & RAG pipeline
-├── ingest_qdrant.py      # Script to index handbook JSONL chunks into Qdrant
-├── requirements.txt      # Python dependencies
-├── templates/
-│   └── index.html        # Web chat interface
-├── static/
-│   ├── app.js            # Frontend chat interactions & API communication
-│   ├── useSpeech.js      # Client-side Web Speech API recognition & synthesis
-│   └── style.css         # Styling and dark theme
-├── output/               # Pre-extracted handbook JSONL text chunks
-├── qdrant_data/          # Local Qdrant vector database storage
-└── models/               # Cached embedding model weights
+
+### 2. Voice Agent & API Suite (16 Tests)
+Verifies `/health`, `/api/voice/status`, `/reset`, `/ask`, audio transcription, and sentence-chunked TTS:
+
+```powershell
+python -m unittest test_voice_agent.py
 ```
+
+### 3. Retrieval Smoke Test
+Verifies cosine similarity search directly against Qdrant:
+
+```powershell
+python test_search.py
+```
+
+### 4. Combined Execution
+```powershell
+python -m unittest test_grounding_suite.py test_voice_agent.py test_search.py
+```
+
